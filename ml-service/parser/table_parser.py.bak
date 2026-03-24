@@ -1,0 +1,80 @@
+# parser/table_parser.py
+
+import re
+
+
+def extract_line_items(text: str):
+
+    items = []
+    lines = text.split("\n")
+
+    start = False
+
+    for line in lines:
+
+        # Start table
+        if "ITEM INFORMATION" in line.upper():
+            start = True
+            continue
+
+        # End table
+        if "VAT AMT" in line.upper():
+            break
+
+        if start:
+
+            line = line.strip()
+
+            if len(line) < 5:
+                continue
+
+            parsed = parse_row(line)
+
+            if parsed:
+                items.append(parsed)
+
+    return items
+
+
+def parse_row(line: str):
+
+    """
+    Example:
+    SEA FREIGHT CHARGES USD  23,888.00 200.00 4.00
+    """
+
+    pattern = r'([A-Z\s]+)\s+(THB|USD)\s+([\d,]+\.\d{2})'
+
+    match = re.search(pattern, line)
+
+    if match:
+
+        return {
+            "description": match.group(1).strip(),
+            "currency": match.group(2),
+            "amount": float(match.group(3).replace(",", "")),
+            "quantity": extract_quantity(line),
+            "unit_rate": extract_unit_rate(line)
+        }
+
+    return None
+
+
+def extract_quantity(line: str):
+
+    numbers = re.findall(r'\d+\.\d{2}', line)
+
+    if len(numbers) >= 1:
+        return float(numbers[-1])
+
+    return 1
+
+
+def extract_unit_rate(line: str):
+
+    numbers = re.findall(r'\d+\.\d{2}', line)
+
+    if len(numbers) >= 2:
+        return float(numbers[-2])
+
+    return None

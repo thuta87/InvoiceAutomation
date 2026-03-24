@@ -1,0 +1,78 @@
+# 🔥 MUST BE FIRST (before ANY import)
+import os
+
+os.environ["FLAGS_use_mkldnn"] = "0"
+os.environ["FLAGS_use_pir_api"] = "0"
+os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "True"
+
+# NOW import everything
+from fastapi import FastAPI, UploadFile
+from paddleocr import PaddleOCR
+import shutil
+import uuid
+
+from pdf2image import convert_from_path
+
+from parser.invoice_parser import parse_invoice
+
+import pytesseract
+from PIL import Image
+
+text = pytesseract.image_to_string(image)
+
+app = FastAPI()
+
+ocr = PaddleOCR(
+    use_angle_cls=True,
+    lang='en',
+    enable_mkldnn=False
+)
+
+@app.post("/extract")
+async def extract_invoice(file: UploadFile):
+
+    try:
+        file_id = str(uuid.uuid4())
+        pdf_path = f"temp_{file_id}.pdf"
+
+        # Save file
+        with open(pdf_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        # ✅ Convert PDF → Images
+        images = convert_from_path(pdf_path)
+
+        text_lines = []
+
+        for i, image in enumerate(images):
+
+            image_path = f"page_{file_id}_{i}.png"
+            image.save(image_path, "PNG")
+
+            # ✅ OCR per image
+            result = ocr.ocr(image_path)
+
+            for line in result[0]:
+                text_lines.append(line[1][0])
+
+            # cleanup image
+            os.remove(image_path)
+
+        full_text = "\n".join(text_lines)
+
+        # ✅ Parse invoice
+        invoice_data = parse_invoice(full_text)
+
+        # cleanup PDF
+        os.remove(pdf_path)
+
+        return {
+            "invoice": invoice_data,
+            "raw_text": full_text
+        }
+
+    except Exception as e:
+        return {
+            "error": str(e)
+        }
